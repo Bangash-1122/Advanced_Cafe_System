@@ -10,6 +10,8 @@ import { MenuItem } from './models/MenuItem.model.js';
 import { Vendor } from './models/Vendor.model.js';
 import { Expense } from './models/Expense.model.js';
 import { Staff } from './models/Staff.model.js';
+import { Order } from './models/Order.model.js';
+import { DeliveryDriver } from './models/DeliveryDriver.model.js';
 import { logger } from './utils/logger.js';
 
 export async function runSeed() {
@@ -23,6 +25,8 @@ export async function runSeed() {
     Vendor.deleteMany({}),
     Expense.deleteMany({}),
     Staff.deleteMany({}),
+    Order.deleteMany({}),
+    DeliveryDriver.deleteMany({}),
   ]);
 
   // 1. Staff Logins (Owner, Manager, Cashier, Waiter, Kitchen)
@@ -61,12 +65,14 @@ export async function runSeed() {
     });
   }
 
-  // 2. Vendors
+  // 2. Vendors (with MongoDB 2dsphere GeoJSON coordinates)
   const vendors = await Vendor.create([
     {
       name: 'Artisan Roast Beanery',
       supplyType: 'Ethiopian & Colombian Coffee Beans',
       phone: '+1 555-8921',
+      address: '310 Hudson St, West Roastery',
+      location: { type: 'Point', coordinates: [-74.0068, 40.7268] },
       balanceDue: 850,
       totalPaid: 4200,
       ledger: [
@@ -78,6 +84,8 @@ export async function runSeed() {
       name: 'Highland Organic Dairy Farm',
       supplyType: 'Whole Milk, Heavy Cream & Oat Milk',
       phone: '+1 555-4432',
+      address: '88 Canal St, Cold Chain Hub',
+      location: { type: 'Point', coordinates: [-73.9942, 40.7165] },
       balanceDue: 320,
       totalPaid: 2900,
       ledger: [
@@ -89,6 +97,8 @@ export async function runSeed() {
       name: 'Golden Mill Artisan Bakery & Flour',
       supplyType: 'Croissant Dough, Brioche & Belgian Cocoa',
       phone: '+1 555-6671',
+      address: '205 Bleecker St, Artisan Bakery',
+      location: { type: 'Point', coordinates: [-74.0019, 40.7294] },
       balanceDue: 0,
       totalPaid: 1950,
       ledger: [
@@ -97,6 +107,27 @@ export async function runSeed() {
       ],
     },
   ]);
+
+  // 2b. Live Delivery Driver (MongoDB 2dsphere GPS Tracking)
+  await DeliveryDriver.create({
+    vehicleCode: 'M-02',
+    riderName: 'Rider 01 (Tariq)',
+    phone: '+1 555-0192',
+    status: 'EN_ROUTE',
+    location: { type: 'Point', coordinates: [-74.0028, 40.7248] },
+    destination: { type: 'Point', coordinates: [-73.9982, 40.7224] },
+    activeVendorId: vendors[0]._id,
+    speedKmh: 26,
+    heading: 122,
+    etaMinutes: 6,
+    distanceToCafeMeters: 480,
+    routeHistory: [
+      [-74.0068, 40.7268],
+      [-74.0049, 40.7259],
+      [-74.0028, 40.7248],
+    ],
+    lastGpsFix: new Date(),
+  });
 
   // 3. Raw Ingredients with Reorder Levels
   const ingredients = await Ingredient.create([
@@ -113,7 +144,7 @@ export async function runSeed() {
   ]);
 
   // 4. Menu Items with Linked Recipes (Automatic Ingredient Deduction)
-  await MenuItem.create([
+  const menuItems = await MenuItem.create([
     {
       name: 'Double Ristretto Reserve',
       category: 'Coffee',
@@ -254,13 +285,14 @@ export async function runSeed() {
   await Table.create(tables);
 
   // 6. Realistic Initial Expenses for Financial Analytics
+  const now = new Date();
   await Expense.create([
     {
       title: 'Commercial Downtown Café Lease',
       category: 'RENT',
       amount: 3400,
       paymentMethod: 'BANK_TRANSFER',
-      expenseDate: new Date(Date.now() - 6 * 86400000),
+      expenseDate: new Date(now.getFullYear(), now.getMonth(), Math.max(1, now.getDate() - 3)),
       recordedBy: createdUsers[0]._id,
     },
     {
@@ -268,15 +300,15 @@ export async function runSeed() {
       category: 'UTILITIES',
       amount: 490,
       paymentMethod: 'BANK_TRANSFER',
-      expenseDate: new Date(Date.now() - 3 * 86400000),
+      expenseDate: new Date(now.getFullYear(), now.getMonth(), Math.max(1, now.getDate() - 2)),
       recordedBy: createdUsers[1]._id,
     },
     {
       title: 'Espresso Machine Group Head Gaskets & Maintenance',
       category: 'KITCHEN',
-      amount: 210,
+      amount: 185,
       paymentMethod: 'CASH',
-      expenseDate: new Date(Date.now() - 2 * 86400000),
+      expenseDate: now,
       recordedBy: createdUsers[1]._id,
     },
     {
@@ -285,12 +317,111 @@ export async function runSeed() {
       amount: 350,
       paymentMethod: 'BANK_TRANSFER',
       vendorId: vendors[0]._id,
-      expenseDate: new Date(Date.now() - 1 * 86400000),
+      expenseDate: new Date(now.getFullYear(), now.getMonth(), Math.max(1, now.getDate() - 1)),
       recordedBy: createdUsers[1]._id,
     },
   ]);
 
-  logger.info('Database seeded successfully with 12 Tables, 5 Staff Roles, Recipes, and Vendors!');
+  // 7. Seed Initial Orders (Today's Paid Orders, Historical Month Orders, & Active Kitchen/Waiter Tickets)
+  const makeHourToday = (hr) => {
+    const d = new Date();
+    d.setHours(hr, 15, 0, 0);
+    return d;
+  };
+  const sampleOrders = [
+    {
+      orderNumber: 'ORD-1035',
+      tableNumber: 'T2',
+      source: 'QR',
+      items: [
+        { menuItemId: menuItems[2]._id, name: menuItems[2].name, price: menuItems[2].price, quantity: 2 },
+        { menuItemId: menuItems[5]._id, name: menuItems[5].name, price: menuItems[5].price, quantity: 2 },
+      ],
+      status: 'SERVED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'CARD',
+      totalAmount: Number((menuItems[2].price * 2 + menuItems[5].price * 2).toFixed(2)),
+      createdAt: makeHourToday(9),
+      updatedAt: makeHourToday(9),
+    },
+    {
+      orderNumber: 'ORD-1038',
+      tableNumber: 'T5',
+      source: 'WAITER',
+      items: [
+        { menuItemId: menuItems[6]._id, name: menuItems[6].name, price: menuItems[6].price, quantity: 2 },
+        { menuItemId: menuItems[3]._id, name: menuItems[3].name, price: menuItems[3].price, quantity: 2 },
+      ],
+      status: 'SERVED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'DIGITAL',
+      totalAmount: Number((menuItems[6].price * 2 + menuItems[3].price * 2).toFixed(2)),
+      createdAt: makeHourToday(12),
+      updatedAt: makeHourToday(12),
+    },
+    {
+      orderNumber: 'ORD-1040',
+      tableNumber: 'T1',
+      source: 'QR',
+      items: [
+        { menuItemId: menuItems[1]._id, name: menuItems[1].name, price: menuItems[1].price, quantity: 3 },
+        { menuItemId: menuItems[7]._id, name: menuItems[7].name, price: menuItems[7].price, quantity: 2 },
+      ],
+      status: 'SERVED',
+      paymentStatus: 'PAID',
+      paymentMethod: 'CASH',
+      totalAmount: Number((menuItems[1].price * 3 + menuItems[7].price * 2).toFixed(2)),
+      createdAt: makeHourToday(13),
+      updatedAt: makeHourToday(13),
+    },
+    {
+      orderNumber: 'ORD-1041',
+      tableNumber: 'T7',
+      source: 'WAITER',
+      items: [
+        { menuItemId: menuItems[6]._id, name: menuItems[6].name, price: menuItems[6].price, quantity: 2 },
+        { menuItemId: menuItems[4]._id, name: menuItems[4].name, price: menuItems[4].price, quantity: 1 },
+      ],
+      status: 'SERVED',
+      paymentStatus: 'PENDING',
+      paymentMethod: 'UNPAID',
+      totalAmount: Number((menuItems[6].price * 2 + menuItems[4].price).toFixed(2)),
+      createdAt: makeHourToday(14),
+      updatedAt: makeHourToday(14),
+    },
+    {
+      orderNumber: 'ORD-1042',
+      tableNumber: 'T3',
+      source: 'QR',
+      items: [
+        { menuItemId: menuItems[3]._id, name: menuItems[3].name, price: menuItems[3].price, quantity: 2 },
+        { menuItemId: menuItems[5]._id, name: menuItems[5].name, price: menuItems[5].price, quantity: 1 },
+      ],
+      status: 'READY',
+      paymentStatus: 'PENDING',
+      paymentMethod: 'UNPAID',
+      totalAmount: Number((menuItems[3].price * 2 + menuItems[5].price).toFixed(2)),
+      readyAt: new Date(Date.now() - 2 * 60000),
+      notes: 'Extra hot oat foam',
+    },
+    {
+      orderNumber: 'ORD-1043',
+      tableNumber: 'T4',
+      source: 'WAITER',
+      items: [
+        { menuItemId: menuItems[2]._id, name: menuItems[2].name, price: menuItems[2].price, quantity: 1 },
+        { menuItemId: menuItems[0]._id, name: menuItems[0].name, price: menuItems[0].price, quantity: 2 },
+      ],
+      status: 'PREPARING',
+      paymentStatus: 'PENDING',
+      paymentMethod: 'UNPAID',
+      totalAmount: Number((menuItems[2].price + menuItems[0].price * 2).toFixed(2)),
+      notes: 'Serve espresso first',
+    },
+  ];
+  await Order.create(sampleOrders);
+
+  logger.info('Database seeded successfully with 12 Tables, 5 Staff Roles, Geo Drivers, Recipes, and Vendors!');
 }
 
 if (process.argv[1]?.endsWith('seed.js')) {

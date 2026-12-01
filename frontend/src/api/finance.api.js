@@ -13,12 +13,24 @@ export const financeApi = {
     const res = await api.get('/finance/vendors');
     return res.data.data;
   },
+  getNearbyVendors: async (lng, lat, maxDistance = 25000) => {
+    const res = await api.get('/finance/vendors/nearby', { params: { lng, lat, maxDistance } });
+    return res.data.data;
+  },
   createVendor: async (data) => {
     const res = await api.post('/finance/vendors', data);
     return res.data.data;
   },
   payVendor: async (vendorId, payload) => {
     const res = await api.post(`/finance/vendors/${vendorId}/pay`, payload);
+    return res.data.data;
+  },
+  getLiveTracking: async () => {
+    const res = await api.get('/finance/tracking/live');
+    return res.data.data;
+  },
+  updateDriverLocation: async (driverId, payload) => {
+    const res = await api.patch(`/finance/drivers/${driverId}/location`, payload);
     return res.data.data;
   },
   getMonthlyReport: async (year, month) => {

@@ -52,7 +52,7 @@ export function getIO() {
 }
 
 // SRS Socket Event Emitters:
-// order:new, order:ready, stock:low, order:status_updated
+// order:new, order:ready, stock:low, order:status_updated, driver:location_update
 export function emitNewOrder(order) {
   if (!ioInstance) return;
   ioInstance.to('kitchen').to('waiters').to('management').emit('order:new', order);
@@ -72,8 +72,9 @@ export function emitOrderStatusUpdate(order) {
 
   // When order is marked READY -> broadcast order:ready to waiters room
   if (order.status === 'READY') {
-    ioInstance.to('waiters').emit('order:ready', {
+    ioInstance.to('waiters').to('management').emit('order:ready', {
       orderId: order._id,
+      orderNumber: order.orderNumber,
       tableNumber: order.tableNumber,
       items: order.items,
       readyAt: order.readyAt || new Date(),
@@ -84,4 +85,9 @@ export function emitOrderStatusUpdate(order) {
 export function emitStockLow(ingredient) {
   if (!ioInstance) return;
   ioInstance.to('kitchen').to('management').emit('stock:low', ingredient);
+}
+
+export function emitDriverLocation(driver) {
+  if (!ioInstance) return;
+  ioInstance.to('management').emit('driver:location_update', driver);
 }

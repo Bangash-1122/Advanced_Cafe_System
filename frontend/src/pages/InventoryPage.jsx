@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Boxes, Plus, AlertTriangle, ArrowUpRight } from 'lucide-react';
+import { Boxes, AlertTriangle, ArrowUpRight, Search } from 'lucide-react';
 import { inventoryApi } from '../api/inventory.api.js';
 import { financeApi } from '../api/finance.api.js';
 import { DashboardShell } from '../components/layout/DashboardShell.jsx';
@@ -16,6 +16,8 @@ export function InventoryPage() {
   const [selectedIngredient, setSelectedIngredient] = useState(null);
   const [restockQty, setRestockQty] = useState('');
   const [selectedVendorId, setSelectedVendorId] = useState('');
+  const [stockFilter, setStockFilter] = useState('ALL'); // 'ALL' | 'LOW' | 'OK'
+  const [searchQuery, setSearchQuery] = useState('');
 
   const { data: ingredients = [], isLoading } = useQuery({
     queryKey: ['inventory'],
@@ -57,9 +59,24 @@ export function InventoryPage() {
     });
   };
 
+  const lowCount = useMemo(
+    () => ingredients.filter((i) => i.currentStock <= i.reorderLevel).length,
+    [ingredients]
+  );
+
+  const filteredIngredients = useMemo(() => {
+    return ingredients.filter((ing) => {
+      const isLow = ing.currentStock <= ing.reorderLevel;
+      const filterOk =
+        stockFilter === 'ALL' || (stockFilter === 'LOW' ? isLow : !isLow);
+      const searchOk = ing.name.toLowerCase().includes(searchQuery.trim().toLowerCase());
+      return filterOk && searchOk;
+    });
+  }, [ingredients, stockFilter, searchQuery]);
+
   return (
     <DashboardShell>
-      <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-800/80">
         <div>
           <h2 className="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
             <Boxes className="w-6 h-6 text-amber-400" />
@@ -69,13 +86,44 @@ export function InventoryPage() {
             Real-time raw ingredient tracking auto-deducted on order placement
           </p>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search ingredients..."
+              className="bg-slate-900 border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500"
+            />
+          </div>
+          {[
+            { key: 'ALL', label: `All (${ingredients.length})` },
+            { key: 'LOW', label: `Low Stock (${lowCount})` },
+            { key: 'OK', label: `Healthy (${ingredients.length - lowCount})` },
+          ].map((pill) => (
+            <button
+              key={pill.key}
+              type="button"
+              onClick={() => setStockFilter(pill.key)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                stockFilter === pill.key
+                  ? 'bg-amber-500 text-slate-950 border-amber-400'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {isLoading ? (
         <div className="text-center py-20 text-slate-500">Loading ingredient levels...</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {ingredients.map((ing) => {
+          {filteredIngredients.map((ing) => {
             const isLow = ing.currentStock <= ing.reorderLevel;
             const maxRef = Math.max(ing.reorderLevel * 3, ing.currentStock);
             const percent = Math.min(100, Math.round((ing.currentStock / maxRef) * 100));

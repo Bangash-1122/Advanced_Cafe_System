@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { BookOpen, Plus, ToggleLeft, ToggleRight, Sparkles } from 'lucide-react';
+import { BookOpen, Plus, ToggleLeft, ToggleRight, Search } from 'lucide-react';
 import { menuApi } from '../api/menu.api.js';
 import { inventoryApi } from '../api/inventory.api.js';
 import { DashboardShell } from '../components/layout/DashboardShell.jsx';
@@ -20,6 +20,8 @@ export function MenuManagerPage() {
   const [imageUrl, setImageUrl] = useState('');
   const [recipeIngredient, setRecipeIngredient] = useState('');
   const [recipeQty, setRecipeQty] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
 
   const { data: menuItems = [], isLoading } = useQuery({
     queryKey: ['adminMenu'],
@@ -68,9 +70,22 @@ export function MenuManagerPage() {
     });
   };
 
+  const menuCategories = useMemo(() => {
+    const cats = new Set(menuItems.map((m) => m.category));
+    return ['ALL', ...Array.from(cats)];
+  }, [menuItems]);
+
+  const visibleItems = useMemo(() => {
+    return menuItems.filter((m) => {
+      const catOk = categoryFilter === 'ALL' || m.category === categoryFilter;
+      const searchOk = m.name.toLowerCase().includes(searchTerm.trim().toLowerCase());
+      return catOk && searchOk;
+    });
+  }, [menuItems, categoryFilter, searchTerm]);
+
   return (
     <DashboardShell>
-      <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-5 pb-4 border-b border-slate-800/80">
         <div>
           <h2 className="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
             <BookOpen className="w-6 h-6 text-amber-400" />
@@ -85,11 +100,41 @@ export function MenuManagerPage() {
         </Button>
       </div>
 
+      {/* Category & Search Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="flex flex-wrap gap-1.5">
+          {menuCategories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoryFilter(cat)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                categoryFilter === cat
+                  ? 'bg-amber-500 text-slate-950 border-amber-400'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Filter dishes..."
+            className="bg-slate-900 border border-slate-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500"
+          />
+        </div>
+      </div>
+
       {isLoading ? (
         <div className="text-center py-20 text-slate-500">Loading menu catalog...</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {menuItems.map((item) => (
+          {visibleItems.map((item) => (
             <div key={item._id} className="glass-panel rounded-2xl p-4 border border-slate-800 flex gap-4">
               <img
                 src={item.imageUrl || 'https://images.unsplash.com/photo-1510591509098-f4fdc6d0ff04?auto=format&fit=crop&w=300&q=80'}

@@ -47,6 +47,36 @@ export async function payVendor(req, res, next) {
   }
 }
 
+export async function getNearbyVendors(req, res, next) {
+  try {
+    const lng = req.query.lng ? parseFloat(req.query.lng) : undefined;
+    const lat = req.query.lat ? parseFloat(req.query.lat) : undefined;
+    const maxDistance = req.query.maxDistance ? parseInt(req.query.maxDistance, 10) : 25000;
+    const vendors = await financeService.findNearbyVendorsService(lng, lat, maxDistance);
+    res.json({ success: true, data: vendors });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getLiveTracking(req, res, next) {
+  try {
+    const snapshot = await financeService.fetchLiveTrackingSnapshot();
+    res.json({ success: true, data: snapshot });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateDriverLocation(req, res, next) {
+  try {
+    const driver = await financeService.updateDriverLocationService(req.params.id, req.body);
+    res.json({ success: true, message: 'Driver GPS location updated', data: driver });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getMonthlyReports(req, res, next) {
   try {
     const { year, month } = req.query;

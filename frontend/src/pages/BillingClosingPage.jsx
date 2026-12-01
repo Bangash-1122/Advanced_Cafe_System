@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Receipt, CreditCard, Banknote, QrCode, CheckCircle2, History } from 'lucide-react';
@@ -20,6 +20,17 @@ export function BillingClosingPage() {
     queryFn: tablesApi.getTables,
     refetchInterval: 5000,
   });
+
+  // Auto-focus first table awaiting payment or occupied
+  useEffect(() => {
+    if (!selectedTable && tables.length > 0) {
+      const priority =
+        tables.find((t) => t.status === 'BILLING') ||
+        tables.find((t) => t.status === 'OCCUPIED') ||
+        tables[0];
+      setSelectedTable(priority);
+    }
+  }, [tables, selectedTable]);
 
   const { data: tableBilling, isLoading: loadingBilling } = useQuery({
     queryKey: ['tableBilling', selectedTable?.tableNumber],
